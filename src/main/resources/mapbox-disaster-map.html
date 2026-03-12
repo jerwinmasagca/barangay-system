@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>Barangay Disaster Monitoring Map</title>
+    <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no">
+
+    <!-- Mapbox GL JS -->
+    <link href="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+        }
+
+        #map {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 100%;
+        }
+
+        /* Legend */
+        .legend {
+            background-color: white;
+            border-radius: 8px;
+            bottom: 30px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+            font: 12px/20px 'Arial', sans-serif;
+            padding: 10px;
+            position: absolute;
+            right: 10px;
+            z-index: 1;
+            min-width: 150px;
+        }
+
+        .legend h4 {
+            margin: 0 0 10px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .legend-item {
+            margin: 5px 0;
+            display: flex;
+            align-items: center;
+        }
+
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+
+        /* Popup styling */
+        .mapboxgl-popup-content {
+            padding: 15px;
+            border-radius: 8px;
+        }
+
+        .popup-title {
+            font-weight: bold;
+            font-size: 14px;
+            margin-bottom: 8px;
+        }
+
+        .popup-detail {
+            font-size: 12px;
+            margin: 4px 0;
+        }
+
+        .popup-severity {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            color: white;
+            font-size: 11px;
+            font-weight: bold;
+        }
+
+        /* Loading indicator */
+        .loading {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+            z-index: 1;
+            display: none;
+        }
+
+        .loading.active {
+            display: block;
+        }
+
+        /* Toggle Buttons */
+        .toggle-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: #27869B;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+            z-index: 1;
+            transition: all 0.3s ease;
+        }
+
+        .toggle-btn:hover {
+            background: #1f6a7d;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+        }
+
+        .toggle-btn.world-view {
+            background: #F5901A;
+        }
+
+        .toggle-btn.world-view:hover {
+            background: #d67a0f;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="map"></div>
+    <div id="loading" class="loading">Loading disaster data...</div>
+
+    <button id="toggleBtn" class="toggle-btn" onclick="toggleView()">
+        Switch to World View
+    </button>
+
+    <button id="toggle3DBtn" class="toggle-btn" onclick="toggle3D()" style="top: 60px;">
+        Enable 3D View
+    </button>
+
+    <div class="legend">
+        <h4>Disaster Types</h4>
+        <div class="legend-item">
+            <div class="legend-color" style="background-color: #2196F3;"></div>
+            <span>Flood/Typhoon</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background-color: #F44336;"></div>
+            <span>Fire</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background-color: #FF9800;"></div>
+            <span>Earthquake</span>
+        </div>
+    </div>
+
+    <script>
+        // ============================================
+        // CONFIGURATION
+        // ============================================
+
+        // Mapbox access token (replace with your actual token)
+        mapboxgl.accessToken = 'YOUR_MAPBOX_ACCESS_TOKEN_HERE';
+
+        // Sta. Lucia Barangay center coordinates (from GeoJSON label point)
+        const BARANGAY_CENTER = [121.0532961, 14.7073111]; // [lng, lat]
+
+        // Barangay boundary polygon (actual Santa Lucia boundary from GeoJSON)
+        const BARANGAY_BOUNDARY = {
+            type: 'Feature',
+            geometry: {
+                type: 'Polygon',
+                coordinates: [[
+                    [121.0460252, 14.7100798],
+                    [121.0459659, 14.7100253],
+                    [121.0459745, 14.7099749],
+                    [121.0459465, 14.7098262],
+                    [121.0459681, 14.7097706],
+                    [121.0464922, 14.709637],
+                    [121.0466762, 14.7095276],
+                    [121.0467645, 14.709431],
+                    [121.0467944, 14.7093433],
+                    [121.0467319, 14.7091885],
+                    [121.0466418, 14.7091216],
+                    [121.0465472, 14.7090729],
+                    [121.0465237, 14.708988],
+                    [121.0465728, 14.7088616],
+                    [121.0466027, 14.7087975],
+                    [121.0467387, 14.7084147],
+                    [121.0468267, 14.7079836],
+                    [121.0468812, 14.7074933],
+                    [121.047172, 14.7070541],
+                    [121.0471759, 14.7063696],
+                    [121.0472437, 14.7061633],
+                    [121.0472436, 14.7061441],
+                    [121.0474573, 14.7053168],
+                    [121.0468975, 14.7050443],
+                    [121.0455003, 14.704594],
+                    [121.0467778, 14.7040567],
+                    [121.0468517, 14.7033249],
+                    [121.0475163, 14.7032275],
+                    [121.047897, 14.7023954],
+                    [121.0480415, 14.7022652],
+                    [121.0484921, 14.7021705],
+                    [121.0489154, 14.7021386],
+                    [121.0491729, 14.702122],
+                    [121.0493874, 14.7021884],
+                    [121.0496878, 14.7023129],
+                    [121.0497494, 14.7023637],
+                    [121.0499797, 14.7025537],
+                    [121.0500954, 14.7027505],
+                    [121.0502169, 14.7029572],
+                    [121.0508987, 14.7034527],
+                    [121.0509168, 14.7036095],
+                    [121.0507792, 14.7038397],
+                    [121.0510553, 14.7040487],
+                    [121.0526141, 14.7040803],
+                    [121.0526078, 14.7041024],
+                    [121.0529031, 14.704501],
+                    [121.054622, 14.704524],
+                    [121.0558686, 14.7045504],
+                    [121.0571199, 14.7045937],
+                    [121.0571029, 14.7054296],
+                    [121.0566337, 14.7058723],
+                    [121.0563795, 14.7061468],
+                    [121.0559899, 14.7066667],
+                    [121.0558208, 14.7069037],
+                    [121.0557445, 14.7070507],
+                    [121.0556805, 14.7071274],
+                    [121.0555469, 14.7072759],
+                    [121.055469, 14.7073983],
+                    [121.0554247, 14.7074988],
+                    [121.0554233, 14.7075871],
+                    [121.0554575, 14.7077537],
+                    [121.0554126, 14.7078776],
+                    [121.0553388, 14.707984],
+                    [121.055261, 14.70808],
+                    [121.0551989, 14.7081649],
+                    [121.0551175, 14.7082791],
+                    [121.0549467, 14.7084132],
+                    [121.0548694, 14.7084652],
+                    [121.0547631, 14.708526],
+                    [121.0546857, 14.7085573],
+                    [121.0545717, 14.7085807],
+                    [121.054073, 14.7085961],
+                    [121.0537644, 14.7086014],
+                    [121.0536182, 14.7086144],
+                    [121.0534558, 14.7086515],
+                    [121.0533687, 14.7086689],
+                    [121.0532613, 14.7087281],
+                    [121.0531113, 14.7088245],
+                    [121.0529276, 14.7089032],
+                    [121.0525775, 14.7089945],
+                    [121.0523764, 14.7089998],
+                    [121.0522702, 14.7091065],
+                    [121.0522217, 14.7093546],
+                    [121.0521196, 14.7095521],
+                    [121.0520531, 14.7095925],
+                    [121.0519725, 14.70958],
+                    [121.0518074, 14.709502],
+                    [121.0517011, 14.7094322],
+                    [121.0514618, 14.7095386],
+                    [121.0511934, 14.7097725],
+                    [121.0510239, 14.710052],
+                    [121.0508377, 14.710383],
+                    [121.0506484, 14.7104971],
+                    [121.0501809, 14.7104382],
+                    [121.0497111, 14.7103452],
+                    [121.0493054, 14.7104269],
+                    [121.0491101, 14.7103735],
+                    [121.0490738, 14.7103636],
+                    [121.048758, 14.7101643],
+                    [121.0485135, 14.7099462],
+                    [121.0483451, 14.7098081],
+                    [121.0481756, 14.7097397],
+                    [121.0480841, 14.7097442],
+                    [121.0478966, 14.7098479],
+                    [121.0476511, 14.7099683],
+                    [121.0475299, 14.7100075],
+                    [121.0473701, 14.7099971],
+                    [121.0471017, 14.7099751],
+                    [121.04674, 14.7099718],
+                    [121.0463109, 14.7099967],
+                    [121.0461331, 14.7100018],
+                    [121.0460581, 14.7100518],
+                    [121.0460252, 14.7100798]
+                ]]
+            }
+        };
+
+        // Disaster colors
+        const DISASTER_COLORS = {
+            FLOOD: '#2196F3',
+            FIRE: '#F44336',
+            EARTHQUAKE: '#FF9800'
+        };
+
+        // Auto-refresh interval (5 minutes)
+        const REFRESH_INTERVAL = 5 * 60 * 1000;
+
+        // Calculate bounds from the boundary coordinates
+        const SANTA_LUCIA_BOUNDS = [
+            [121.0455, 14.7020], // Southwest coordinates [lng, lat]
+            [121.0575, 14.7105]  // Northeast coordinates [lng, lat]
+        ];
+
+        // ============================================
+        // MAP INITIALIZATION
+        // ============================================
+
+        const map = new mapboxgl.Map({
+            container: 'map',
+            style: 'mapbox://styles/mapbox/navigation-night-v1',
+            center: BARANGAY_CENTER,
+            zoom: 14.5,
+            pitch: 0, // Start flat (2D view)
+            bearing: 0, // Rotation angle
+            minZoom: 13,
+            maxZoom: 18,
+            maxBounds: SANTA_LUCIA_BOUNDS // Restrict map panning to Santa Lucia area
+        });
+
+        // Add navigation controls (includes pitch/rotation)
+        map.addControl(new mapboxgl.NavigationControl({
+            visualizePitch: true
+        }), 'bottom-right');
+
+        // ============================================
+        // MAP LOAD EVENT
+        // ============================================
+
+        map.on('load', () => {
+            console.log('✅ Map loaded successfully');
+
+            // Add barangay boundary
+            addBarangayBoundary();
+
+            // Load initial disaster data
+            loadDisasterData();
+
+            // Set up auto-refresh
+            setInterval(loadDisasterData, REFRESH_INTERVAL);
+
+            console.log('🔄 Auto-refresh enabled (every 5 minutes)');
+        });
+
+        // ============================================
+        // ADD BARANGAY BOUNDARY
+        // ============================================
+
+        function addBarangayBoundary() {
+            map.addSource('barangay-boundary', {
+                type: 'geojson',
+                data: BARANGAY_BOUNDARY
+            });
+
+            map.addLayer({
+                id: 'barangay-boundary-fill',
+                type: 'fill',
+                source: 'barangay-boundary',
+                paint: {
+                    'fill-color': '#27869B',
+                    'fill-opacity': 0.1
+                }
+            });
+
+            map.addLayer({
+                id: 'barangay-boundary-line',
+                type: 'line',
+                source: 'barangay-boundary',
+                paint: {
+                    'line-color': '#27869B',
+                    'line-width': 2,
+                    'line-dasharray': [2, 2]
+                }
+            });
+
+            console.log('✅ Barangay boundary added');
+        }
+
+        // ============================================
+        // LOAD DISASTER DATA
+        // ============================================
+
+        function loadDisasterData() {
+            showLoading(true);
+            console.log('📡 Fetching disaster data...');
+
+            // In production, this would call your Java backend endpoint
+            // For now, we'll use sample data
+
+            // Simulate API call
+            setTimeout(() => {
+                const disasterData = getSampleDisasterData();
+                updateMap(disasterData);
+                showLoading(false);
+                console.log('✅ Disaster data loaded:', disasterData.features.length, 'incidents');
+            }, 500);
+        }
+
+        // ============================================
+        // UPDATE MAP WITH DISASTER DATA
+        // ============================================
+
+        function updateMap(geojsonData) {
+            // Remove existing layers if they exist
+            if (map.getLayer('disasters-points')) {
+                map.removeLayer('disasters-points');
+            }
+            if (map.getSource('disasters')) {
+                map.removeSource('disasters');
+            }
+
+            // Add disaster data source
+            map.addSource('disasters', {
+                type: 'geojson',
+                data: geojsonData
+            });
+
+            // Add disaster markers layer
+            map.addLayer({
+                id: 'disasters-points',
+                type: 'circle',
+                source: 'disasters',
+                paint: {
+                    'circle-radius': [
+                        'case',
+                        ['==', ['get', 'severity'], 'CRITICAL'], 16,
+                        ['==', ['get', 'severity'], 'HIGH'], 14,
+                        ['==', ['get', 'severity'], 'MEDIUM'], 12,
+                        10
+                    ],
+                    'circle-color': [
+                        'case',
+                        ['==', ['get', 'disasterType'], 'FLOOD'], DISASTER_COLORS.FLOOD,
+                        ['==', ['get', 'disasterType'], 'FIRE'], DISASTER_COLORS.FIRE,
+                        ['==', ['get', 'disasterType'], 'EARTHQUAKE'], DISASTER_COLORS.EARTHQUAKE,
+                        '#999999'
+                    ],
+                    'circle-opacity': [
+                        'case',
+                        ['==', ['get', 'severity'], 'CRITICAL'], 1.0,
+                        ['==', ['get', 'severity'], 'HIGH'], 0.85,
+                        ['==', ['get', 'severity'], 'MEDIUM'], 0.7,
+                        0.5
+                    ],
+                    'circle-stroke-width': 2,
+                    'circle-stroke-color': '#ffffff'
+                }
+            });
+
+            // Add pulsing animation for critical disasters
+            addPulsingAnimation();
+
+            // Add click event for popups
+            map.on('click', 'disasters-points', (e) => {
+                const coordinates = e.features[0].geometry.coordinates.slice();
+                const props = e.features[0].properties;
+
+                // Create popup content
+                const popupContent = createPopupContent(props);
+
+                // Ensure popup appears over the feature
+                while (Math.abs(e.lngLat.lng - coordinates[0]) > 180) {
+                    coordinates[0] += e.lngLat.lng > coordinates[0] ? 360 : -360;
+                }
+
+                new mapboxgl.Popup()
+                    .setLngLat(coordinates)
+                    .setHTML(popupContent)
+                    .addTo(map);
+            });
+
+            // Change cursor on hover
+            map.on('mouseenter', 'disasters-points', () => {
+                map.getCanvas().style.cursor = 'pointer';
+            });
+
+            map.on('mouseleave', 'disasters-points', () => {
+                map.getCanvas().style.cursor = '';
+            });
+        }
+
+        // ============================================
+        // CREATE POPUP CONTENT
+        // ============================================
+
+        function createPopupContent(props) {
+            const severityColors = {
+                CRITICAL: '#D32F2F',
+                HIGH: '#F57C00',
+                MEDIUM: '#FFA000',
+                LOW: '#388E3C'
+            };
+
+            return `
+        <div class="popup-title">${props.disasterType.replace('_', '/')} Incident</div>
+        <div class="popup-detail">
+            <strong>Location:</strong> ${props.affectedArea}
+        </div>
+        <div class="popup-detail">
+            <strong>Severity:</strong> 
+            <span class="popup-severity" style="background-color: ${severityColors[props.severity]}">
+                ${props.severity}
+            </span>
+        </div>
+        ${props.affectedFamilies > 0 ? `
+            <div class="popup-detail">
+                <strong>Affected Families:</strong> ${props.affectedFamilies}
+            </div>
+        ` : ''}
+        ${props.description ? `
+            <div class="popup-detail">
+                <strong>Details:</strong> ${props.description}
+            </div>
+        ` : ''}
+        <div class="popup-detail">
+            <strong>Reported:</strong> ${formatDate(props.reportedAt)}
+        </div>
+        <div class="popup-detail">
+            <strong>Status:</strong> ${props.status}
+        </div>
+    `;
+        }
+
+        // ============================================
+        // PULSING ANIMATION FOR CRITICAL DISASTERS
+        // ============================================
+
+        function addPulsingAnimation() {
+            // This would require custom WebGL code for true pulsing
+            // For now, we use opacity to indicate severity
+            // You can enhance this with Mapbox GL JS expressions
+        }
+
+        // ============================================
+        // UTILITY FUNCTIONS
+        // ============================================
+
+        function showLoading(show) {
+            const loadingEl = document.getElementById('loading');
+            if (show) {
+                loadingEl.classList.add('active');
+            } else {
+                loadingEl.classList.remove('active');
+            }
+        }
+
+        function formatDate(dateString) {
+            const date = new Date(dateString);
+            return date.toLocaleString('en-PH', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        // ============================================
+        // SAMPLE DATA (Replace with actual API call)
+        // ============================================
+
+        function getSampleDisasterData() {
+            return {
+                type: 'FeatureCollection',
+                features: [
+                    {
+                        type: 'Feature',
+                        properties: {
+                            id: 1,
+                            disasterType: 'FLOOD',
+                            severity: 'HIGH',
+                            affectedArea: 'Purok 1, Sta. Lucia',
+                            description: 'Heavy flooding due to typhoon',
+                            reportedBy: 'Barangay Staff',
+                            reportedAt: new Date().toISOString(),
+                            status: 'ACTIVE',
+                            affectedFamilies: 25
+                        },
+                        geometry: {
+                            type: 'Point',
+                            coordinates: [121.0530, 14.7070] // Within Santa Lucia boundary
+                        }
+                    },
+                    {
+                        type: 'Feature',
+                        properties: {
+                            id: 2,
+                            disasterType: 'FIRE',
+                            severity: 'CRITICAL',
+                            affectedArea: '123 Main St, Sta. Lucia',
+                            description: 'Residential fire, 3 houses affected',
+                            reportedBy: 'Fire Department',
+                            reportedAt: new Date().toISOString(),
+                            status: 'ACTIVE',
+                            affectedFamilies: 12
+                        },
+                        geometry: {
+                            type: 'Point',
+                            coordinates: [121.0550, 14.7050] // Within Santa Lucia boundary
+                        }
+                    },
+                    {
+                        type: 'Feature',
+                        properties: {
+                            id: 3,
+                            disasterType: 'EARTHQUAKE',
+                            severity: 'MEDIUM',
+                            affectedArea: 'Sta. Lucia',
+                            description: 'Magnitude 4.5 earthquake',
+                            reportedBy: 'PHIVOLCS',
+                            reportedAt: new Date().toISOString(),
+                            status: 'ACTIVE',
+                            affectedFamilies: 0
+                        },
+                        geometry: {
+                            type: 'Point',
+                            coordinates: [121.0520, 14.7080] // Within Santa Lucia boundary
+                        }
+                    }
+                ]
+            };
+        }
+
+        // ============================================
+        // JAVA BRIDGE (For production use)
+        // ============================================
+
+        // This function will be called from Java to update the map
+        function updateFromJava(geojsonString) {
+            try {
+                const geojsonData = JSON.parse(geojsonString);
+                updateMap(geojsonData);
+                console.log('✅ Map updated from Java backend');
+            } catch (error) {
+                console.error('❌ Error parsing GeoJSON from Java:', error);
+            }
+        }
+
+        // Expose function to Java
+        window.updateFromJava = updateFromJava;
+
+        // ============================================
+        // 3D BUILDINGS LAYER
+        // ============================================
+
+        map.on('load', () => {
+            // Add 3D buildings layer (hidden by default)
+            const layers = map.getStyle().layers;
+            let firstSymbolId;
+            for (const layer of layers) {
+                if (layer.type === 'symbol') {
+                    firstSymbolId = layer.id;
+                    break;
+                }
+            }
+
+            map.addLayer({
+                'id': '3d-buildings',
+                'source': 'composite',
+                'source-layer': 'building',
+                'filter': ['==', 'extrude', 'true'],
+                'type': 'fill-extrusion',
+                'minzoom': 15,
+                'paint': {
+                    'fill-extrusion-color': '#aaa',
+                    'fill-extrusion-height': [
+                        'interpolate',
+                        ['linear'],
+                        ['zoom'],
+                        15,
+                        0,
+                        15.05,
+                        ['get', 'height']
+                    ],
+                    'fill-extrusion-base': [
+                        'interpolate',
+                        ['linear'],
+                        ['zoom'],
+                        15,
+                        0,
+                        15.05,
+                        ['get', 'min_height']
+                    ],
+                    'fill-extrusion-opacity': 0 // Start hidden (2D mode)
+                }
+            }, firstSymbolId);
+
+            console.log('✅ 3D buildings layer added (hidden by default)');
+        });
+
+        // ============================================
+        // TOGGLE VIEW FUNCTION
+        // ============================================
+
+        let isWorldView = false;
+
+        function toggleView() {
+            const btn = document.getElementById('toggleBtn');
+
+            if (isWorldView) {
+                // Switch to Santa Lucia View
+                map.setMaxBounds(SANTA_LUCIA_BOUNDS);
+                map.flyTo({
+                    center: BARANGAY_CENTER,
+                    zoom: 14.5,
+                    duration: 2000
+                });
+
+                btn.textContent = 'Switch to World View';
+                btn.classList.remove('world-view');
+                console.log('📍 Switched to Santa Lucia View');
+                isWorldView = false;
+
+            } else {
+                // Switch to World View (starts at Philippines, can zoom out to see world)
+                map.setMaxBounds(null);
+                map.setMinZoom(1);
+                map.setMaxZoom(18);
+
+                map.flyTo({
+                    center: [122.5, 12.5], // Start at Philippines
+                    zoom: 6,
+                    duration: 2000
+                });
+
+                btn.textContent = 'Switch to Santa Lucia View';
+                btn.classList.add('world-view');
+                console.log('🌍 Switched to World View (starting at Philippines)');
+                isWorldView = true;
+            }
+        }
+
+        // ============================================
+        // TOGGLE 3D FUNCTION
+        // ============================================
+
+        let is3DMode = false;
+
+        function toggle3D() {
+            const btn = document.getElementById('toggle3DBtn');
+
+            if (is3DMode) {
+                // Switch to 2D (flat view from above)
+                map.easeTo({
+                    pitch: 0,
+                    bearing: 0,
+                    duration: 2000
+                });
+
+                // Hide 3D buildings
+                map.setPaintProperty('3d-buildings', 'fill-extrusion-opacity', 0);
+
+                btn.textContent = 'Enable 3D View';
+                btn.classList.remove('world-view');
+                console.log('📐 Switched to 2D View');
+                is3DMode = false;
+
+            } else {
+                // Switch to 3D (dramatic side view with rotation)
+                map.easeTo({
+                    pitch: 70,
+                    bearing: 45,
+                    duration: 2000
+                });
+
+                // Show 3D buildings
+                map.setPaintProperty('3d-buildings', 'fill-extrusion-opacity', 0.6);
+
+                btn.textContent = 'Disable 3D View';
+                btn.classList.add('world-view');
+                console.log('🏢 Switched to 3D View (side perspective)');
+                is3DMode = true;
+            }
+        }
+
+        console.log('🗺️ Mapbox Disaster Monitoring Map initialized');
+    </script>
+
+</body>
+
+</html>

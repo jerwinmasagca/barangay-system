@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>Disaster Pin Locator - Operations Hub</title>
+    <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no">
+    <link href="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0b0e14;
+            color: white;
+        }
+
+        #map {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 100%;
+            cursor: crosshair;
+        }
+
+        .ops-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(15, 23, 42, 0.9);
+            backdrop-filter: blur(12px);
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid #334155;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            z-index: 10;
+            width: 280px;
+        }
+
+        .panel-header {
+            font-size: 10px;
+            font-weight: 800;
+            color: #94a3b8;
+            text-transform: uppercase;
+            margin-bottom: 12px;
+            letter-spacing: 1.5px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #38bdf8;
+            box-shadow: 0 0 8px #38bdf8;
+        }
+
+        h2 {
+            font-size: 16px;
+            margin: 0 0 8px 0;
+            color: #38bdf8;
+        }
+
+        p {
+            font-size: 12px;
+            color: #cbd5e1;
+            line-height: 1.5;
+            margin: 0 0 15px 0;
+        }
+
+        .coords-display {
+            background: #1e293b;
+            padding: 10px;
+            border-radius: 8px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 11px;
+            color: #38bdf8;
+            border: 1px solid #334155;
+            margin-bottom: 15px;
+        }
+
+        .btn-confirm {
+            background: #0369a1;
+            color: white;
+            border: 1px solid #0ea5e9;
+            padding: 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            width: 100%;
+            font-weight: bold;
+            font-size: 13px;
+            transition: all 0.2s;
+            display: block;
+            box-shadow: 0 0 15px rgba(14, 165, 233, 0.3);
+        }
+
+        .btn-confirm:hover {
+            background: #0ea5e9;
+            transform: translateY(-2px);
+        }
+
+        /* Standard Mapbox Marker overrides for high visibility */
+        .mapboxgl-marker {
+            filter: drop-shadow(0 0 5px rgba(239, 68, 68, 0.5));
+            cursor: pointer;
+        }
+
+        /* Toast Alert */
+        #statusToast {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #10b981;
+            color: white;
+            padding: 12px 24px;
+            border-radius: 50px;
+            font-weight: bold;
+            font-size: 14px;
+            z-index: 1000;
+            display: none;
+            box-shadow: 0 4px 15px rgba(16, 185, 129, 0.4);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            align-items: center;
+            gap: 10px;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .pulse {
+            animation: pulse-animation 2s infinite;
+        }
+
+        /* Geocoder Search Styling to match panel */
+        .geocoder-container {
+            width: 100%;
+        }
+
+        .mapboxgl-ctrl-geocoder {
+            width: 100% !important;
+            max-width: 100% !important;
+            background: rgba(30, 41, 59, 1) !important;
+            border-radius: 8px !important;
+            border: 1px solid #334155 !important;
+            box-shadow: none !important;
+        }
+
+        .mapboxgl-ctrl-geocoder--input {
+            color: white !important;
+            padding: 10px 10px 10px 40px !important;
+            font-size: 13px !important;
+        }
+
+        .mapboxgl-ctrl-geocoder--icon-search {
+            fill: #38bdf8 !important;
+            top: 10px !important;
+        }
+
+        .mapboxgl-ctrl-geocoder .suggestions {
+            background: #1e293b !important;
+            color: white !important;
+            border-radius: 8px !important;
+            border: 1px solid #334155 !important;
+            margin-top: 5px !important;
+        }
+
+        .mapboxgl-ctrl-geocoder .suggestions>li>a {
+            color: #cbd5e1 !important;
+        }
+
+        .mapboxgl-ctrl-geocoder .suggestions>li>a:hover {
+            background: #334155 !important;
+            color: #38bdf8 !important;
+        }
+
+        .pulse-marker {
+            display: block;
+            border-radius: 50%;
+            cursor: pointer;
+            animation: marker-pulse-ring 1.5s cubic-bezier(0.455, 0.03, 0.515, 0.955) infinite;
+        }
+
+        @keyframes marker-pulse-ring {
+            0% {
+                transform: scale(0.8);
+                box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+            }
+
+            70% {
+                transform: scale(1.1);
+                box-shadow: 0 0 0 15px rgba(239, 68, 68, 0);
+            }
+
+            100% {
+                transform: scale(0.8);
+                box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+            }
+        }
+
+        @keyframes pulse-animation {
+            0% {
+                transform: scale(1);
+            }
+
+            50% {
+                transform: scale(1.1);
+            }
+
+            100% {
+                transform: scale(1);
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="statusToast">
+        <span>✅ LOCATION LOCKED:</span>
+        <span id="toastAddress">Detected Street</span>
+    </div>
+
+    <div class="ops-panel">
+        <div class="panel-header">
+            <div class="status-dot"></div>
+            Precise Location Input
+        </div>
+        <h2>📍 Manual Pinning</h2>
+        <p>Click the map or search for a location below to pinpoint the disaster area.</p>
+
+        <!-- Search Container -->
+        <div id="geocoder" class="geocoder-container" style="margin-bottom: 15px;"></div>
+
+        <div id="coordsBox" class="coords-display">
+            Awaiting manual input...
+        </div>
+
+        <div class="btn-group" style="margin-bottom: 15px; display: flex; gap: 8px;">
+            <button id="satelliteToggle" class="btn-confirm"
+                style="display: block; background: #1e293b; border-color: #334155; font-size: 11px;"
+                onclick="toggleSatellite()">
+                🌍 SATELLITE
+            </button>
+            <button id="streetViewBtn" class="btn-confirm"
+                style="background: #059669; border-color: #10b981; font-size: 11px;" onclick="openStreetView()">
+                📷 GROUND RECON
+            </button>
+        </div>
+
+        <div
+            style="font-size: 11px; color: #94a3b8; margin-bottom: 15px; background: rgba(56, 189, 248, 0.1); padding: 8px; border-radius: 6px; border: 1px dashed #38bdf8;">
+            <b>HOW TO PIN:</b><br>
+            1. Click any spot on the map.<br>
+            2. A red pulsing pin will appear.<br>
+            3. Use <b>Ground Recon</b> to verify.<br>
+            4. Click the Blue Confirm button.
+        </div>
+
+        <button id="confirmBtn" class="btn-confirm" onclick="confirmLocation()">
+            CONFIRM COORDINATES
+        </button>
+    </div>
+
+    <div id="map"></div>
+
+    <script>
+        // --- 1. CONFIGURATION & STATE ---
+        mapboxgl.accessToken = 'YOUR_MAPBOX_ACCESS_TOKEN_HERE';
+        const GOOGLE_KEY = 'YOUR_GOOGLE_KEY_HERE';
+
+        let map;
+        let marker = null;
+        let selectedCoords = null;
+        let selectedAddress = "Unknown Location";
+        let isSatellite = false;
+
+        // This will be replaced by the Java backend or stay null
+        let EXISTING_DISASTERS = null;
+
+        const STYLES = {
+            DARK: 'mapbox://styles/mapbox/navigation-night-v1',
+            SATELLITE: 'mapbox://styles/mapbox/satellite-streets-v12'
+        };
+        const SANTA_LUCIA_CENTER = [121.0532961, 14.7073111];
+
+        const SANTA_LUCIA_GEOJSON = {
+            "type": "Feature",
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[
+                    [121.0460252, 14.7100798], [121.0459659, 14.7100253], [121.0459745, 14.7099749], [121.0459465, 14.7098262], [121.0459681, 14.7097706],
+                    [121.0464922, 14.709637], [121.0466762, 14.7095276], [121.0467645, 14.709431], [121.0467944, 14.7093433], [121.0467319, 14.7091885],
+                    [121.0466418, 14.7091216], [121.0465472, 14.7090729], [121.0465237, 14.708988], [121.0465728, 14.7088616], [121.0466027, 14.7087975],
+                    [121.0467387, 14.7084147], [121.0468267, 14.7079836], [121.0468812, 14.7074933], [121.047172, 14.7070541], [121.0471759, 14.7063696],
+                    [121.0472437, 14.7061633], [121.0472436, 14.7061441], [121.0474573, 14.7053168], [121.0468975, 14.7050443], [121.0455003, 14.704594],
+                    [121.0467778, 14.7040567], [121.0468517, 14.7033249], [121.0475163, 14.7032275], [121.047897, 14.7023954], [121.0480415, 14.7022652],
+                    [121.0484921, 14.7021705], [121.0489154, 14.7021386], [121.0491729, 14.702122], [121.0493874, 14.7021884], [121.0496878, 14.7023129],
+                    [121.0497494, 14.7023637], [121.0497494, 14.7023637], [121.0499797, 14.7025537], [121.0500954, 14.7027505], [121.0502169, 14.7029572], [121.0508987, 14.7034527],
+                    [121.0509168, 14.7036095], [121.0507792, 14.7038397], [121.0510553, 14.7040487], [121.0526141, 14.7040803], [121.0526078, 14.7041024],
+                    [121.0529031, 14.704501], [121.054622, 14.704524], [121.0558686, 14.7045504], [121.0571199, 14.7045937], [121.0571029, 14.7054296],
+                    [121.0566337, 14.7058723], [121.0563795, 14.7061468], [121.0558899, 14.7066667], [121.0558208, 14.7069037], [121.0557445, 14.7070507],
+                    [121.0556805, 14.7071274], [121.0555469, 14.7072759], [121.055469, 14.7073983], [121.0554247, 14.7074988], [121.0554233, 14.7075871],
+                    [121.0554575, 14.7077537], [121.0554126, 14.7078776], [121.0553388, 14.707984], [121.055261, 14.70808], [121.0551989, 14.7081649],
+                    [121.0551175, 14.7082791], [121.0549467, 14.7084132], [121.0548694, 14.7084652], [121.0547631, 14.708526], [121.0546857, 14.7085573],
+                    [121.0545717, 14.7085807], [121.054073, 14.7085961], [121.0537644, 14.7086014], [121.0536182, 14.7086144], [121.0534558, 14.7086515],
+                    [121.0533687, 14.7086689], [121.0532613, 14.7087281], [121.0531113, 14.7088245], [121.0529276, 14.7089032], [121.0525775, 14.7089945],
+                    [121.0523764, 14.7089998], [121.0522702, 14.7091065], [121.0522217, 14.7093546], [121.0521196, 14.7095521], [121.0520531, 14.7095925],
+                    [121.0519725, 14.70958], [121.0518074, 14.709502], [121.0517011, 14.7094322], [121.0514618, 14.7095386], [121.0511934, 14.7097725],
+                    [121.0510239, 14.710052], [121.0508377, 14.710383], [121.0506484, 14.7104971], [121.0501809, 14.7104382], [121.0497111, 14.7103452],
+                    [121.0493054, 14.7104269], [121.0491101, 14.7103735], [121.0490738, 14.7103636], [121.048758, 14.7101643], [121.0485135, 14.7099462],
+                    [121.0483451, 14.7098081], [121.0481756, 14.7097397], [121.0480841, 14.7097442], [121.0478966, 14.7098479], [121.0476511, 14.7099683],
+                    [121.0475299, 14.7100075], [121.0473701, 14.7099971], [121.0471017, 14.7099751], [121.04674, 14.7099718], [121.0463109, 14.7099967],
+                    [121.0461331, 14.7100018], [121.0460581, 14.7100518], [121.0460252, 14.7100798]
+                ]]
+            }
+        };
+
+        const SITIO_STREETS = {
+            "Sitio 1": ["J.P. Rizal", "Paguio", "Galvez", "Sta. Marcela", "Castro", "Pamana", "Rivera", "Cursilista", "Plain Ville", "Dona Field"],
+            "Sitio 2": ["Marco Polo", "Diego Silang", "J. Luna", "E. Jacinto", "Gen. Malvar", "F. Balagtas", "Dela Cruz", "M. Aquino", "M.H. Del Pilar", "Panganiban", "Villa Hermano"],
+            "Sitio 3": ["P. Bukaneg", "E. Aguinaldo", "Lopez Jaena", "Francisco Park", "Lower Visayas", "Upper Visayas", "Valbuena"],
+            "Sitio 4": ["J. Abad Santos", "Humabon", "A. Bonifacio", "Gomez", "Burgos", "Zamora", "Naning Ponce", "J. Basa", "A. Mabini"],
+            "Sitio 5": ["T. Alonzo", "Sta. Lucia Ave", "P. Paterno", "Natividad", "Rajah Soliman"],
+            "Sitio 6": ["F. Agoncillo"],
+            "Sitio 7": ["F. Calderon", "J. Palma", "Lapu Lapu", "Tarha Ville"]
+        };
+
+        // --- 2. MAP CORE ENGINE ---
+        document.addEventListener('DOMContentLoaded', () => {
+            console.log("🚀 Map Core: Initializing...");
+            console.log("📡 Mapbox Token:", mapboxgl.accessToken.substring(0, 20) + "...");
+            console.log("🗺️ Boundary Data:", SANTA_LUCIA_GEOJSON ? "✅ Loaded" : "❌ Missing");
+            console.log("📍 Disaster Data:", EXISTING_DISASTERS ? "✅ Loaded" : "⚠️ None");
+
+            console.log("✅ Map ready to initialize (using click-to-pin mode)");
+
+
+
+            map = new mapboxgl.Map({
+                container: 'map',
+                style: STYLES.DARK,
+                center: SANTA_LUCIA_CENTER,
+                zoom: 16.2,
+                pitch: 45,
+                antialias: true
+            });
+
+
+
+            map.on('load', () => {
+                console.log("✅ Map Core: Ready.");
+                setupMapLayers();
+                renderExistingDisasters();
+            });
+
+            map.on('style.load', () => {
+                console.log("🔄 Map Core: Style Updated.");
+                setupMapLayers();
+            });
+
+            map.on('error', (e) => {
+                console.error('❌ Map Core Error:', e.error);
+                if (e.error && e.error.message && (e.error.message.includes('navigation-night') || e.error.message.includes('Style'))) {
+                    console.warn("⚠️ Switching to fallback style...");
+                    map.setStyle('mapbox://styles/mapbox/dark-v11');
+                }
+            });
+
+            map.on('click', (e) => {
+                const coords = [e.lngLat.lng, e.lngLat.lat];
+                console.log("📍 Map Clicked:", coords);
+                updatePin(coords);
+                reverseGeocode(coords[0], coords[1]);
+                document.getElementById('streetViewBtn').style.display = 'block';
+            });
+        });
+
+        // --- 3. LAYER & DATA RENDERING ---
+        function setupMapLayers() {
+            if (!map) return;
+            try {
+                if (!map.getSource('boundary')) {
+                    console.log("🛰️ Setting up Territory Scope...");
+                    map.addSource('boundary', { type: 'geojson', data: SANTA_LUCIA_GEOJSON });
+
+                    // 1. SOLID AREA HIGHLIGHT (Sky Blue)
+                    map.addLayer({
+                        'id': 'boundary-fill',
+                        'type': 'fill',
+                        'source': 'boundary',
+                        'paint': { 'fill-color': '#0ea5e9', 'fill-opacity': 0.4 }
+                    });
+
+                    // 2. OUTER NEON GLOW
+                    map.addLayer({
+                        'id': 'boundary-glow',
+                        'type': 'line',
+                        'source': 'boundary',
+                        'paint': { 'line-color': '#0ea5e9', 'line-width': 15, 'line-blur': 12, 'line-opacity': 0.7 }
+                    });
+
+                    // 3. SOLID WHITE BORDER
+                    map.addLayer({
+                        'id': 'boundary-line',
+                        'type': 'line',
+                        'source': 'boundary',
+                        'paint': { 'line-color': '#ffffff', 'line-width': 4, 'line-opacity': 1.0 }
+                    });
+
+                    // 3D Buildings
+                    map.addLayer({
+                        'id': '3d-buildings',
+                        'source': 'composite',
+                        'source-layer': 'building',
+                        'filter': ['==', 'extrude', 'true'],
+                        'type': 'fill-extrusion',
+                        'paint': {
+                            'fill-extrusion-color': '#1a2233',
+                            'fill-extrusion-height': ['get', 'height'],
+                            'fill-extrusion-opacity': 0.7
+                        }
+                    });
+                }
+            } catch (e) { console.error("❌ Layer Setup Error:", e); }
+        }
+
+        function renderExistingDisasters() {
+            if (!EXISTING_DISASTERS || !EXISTING_DISASTERS.features) return;
+            try {
+                EXISTING_DISASTERS.features.forEach(f => {
+                    new mapboxgl.Marker({ color: f.properties.color || '#3b82f6', scale: 0.7 })
+                        .setLngLat(f.geometry.coordinates)
+                        .setPopup(new mapboxgl.Popup({ offset: 25 }).setHTML(`<b>${f.properties.affectedArea}</b><br>${f.properties.disasterType}`))
+                        .addTo(map);
+                });
+            } catch (e) { console.error("❌ Marker Render Error:", e); }
+        }
+
+        function updatePin(coords) {
+            try {
+                console.log("🎯 updatePin called with coords:", coords);
+
+                if (!marker) {
+                    // Use default Mapbox marker (guaranteed to work)
+                    marker = new mapboxgl.Marker({ color: '#ef4444', scale: 1.2 })
+                        .setLngLat(coords)
+                        .addTo(map);
+                    console.log("✅ Marker created at:", coords);
+                } else {
+                    marker.setLngLat(coords);
+                    console.log("✅ Marker moved to:", coords);
+                }
+
+                selectedCoords = coords;
+                document.getElementById('coordsBox').innerHTML = `LAT: ${coords[1].toFixed(6)}<br>LNG: ${coords[0].toFixed(6)}`;
+                map.easeTo({ center: coords, duration: 500 });
+            } catch (e) {
+                console.error("❌ Pin Update Error:", e);
+            }
+        }
+
+        async function reverseGeocode(lng, lat) {
+            try {
+                const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?access_token=${mapboxgl.accessToken}&types=address,poi,neighborhood`;
+                const response = await fetch(url);
+                const data = await response.json();
+                if (data.features && data.features.length > 0) {
+                    const feature = data.features[0];
+                    const rawAddr = feature.place_name.split(',')[0];
+                    const sitio = detectSitio(rawAddr);
+                    selectedAddress = sitio ? `${sitio}: ${rawAddr}` : rawAddr;
+
+                    document.getElementById('toastAddress').textContent = selectedAddress;
+                    document.getElementById('statusToast').style.display = 'flex';
+                    setTimeout(() => { document.getElementById('statusToast').style.display = 'none'; }, 3000);
+                } else {
+                    selectedAddress = "Manually Pinned Location";
+                }
+
+                document.getElementById('coordsBox').innerHTML = `<b>${selectedAddress}</b><br>LAT: ${lat.toFixed(6)}<br>LNG: ${lng.toFixed(6)}`;
+
+                const confirmBtn = document.getElementById('confirmBtn');
+                confirmBtn.style.background = '#0ea5e9';
+                confirmBtn.style.boxShadow = '0 0 20px rgba(14, 165, 233, 0.6)';
+            } catch (err) { console.error("❌ Geocoding Error:", err); }
+        }
+
+        function detectSitio(address) {
+            if (!address) return null;
+            for (const [sitio, streets] of Object.entries(SITIO_STREETS)) {
+                if (streets.some(street => address.toLowerCase().includes(street.toLowerCase()))) return sitio;
+            }
+            return null;
+        }
+
+        function toggleSatellite() {
+            isSatellite = !isSatellite;
+            const btn = document.getElementById('satelliteToggle');
+            map.setStyle(isSatellite ? STYLES.SATELLITE : STYLES.DARK);
+            btn.textContent = isSatellite ? '🚀 TECHNICAL' : '🌍 SATELLITE';
+            btn.style.background = isSatellite ? '#0369a1' : '#1e293b';
+        }
+
+        function openStreetView() {
+            if (!selectedCoords) return;
+            const [lng, lat] = selectedCoords;
+            window.open(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`, '_blank');
+        }
+
+
+        function confirmLocation() {
+            if (!selectedCoords) {
+                Swal.fire({
+                    title: 'Selection Required',
+                    text: 'Please select a location on the map first before confirming.',
+                    icon: 'warning',
+                    confirmButtonColor: '#0ea5e9',
+                    background: '#1e293b',
+                    color: '#fff'
+                });
+                return;
+            }
+
+            const lat = selectedCoords[1];
+            const lng = selectedCoords[0];
+            const addr = selectedAddress || 'Unknown Location';
+
+            console.log("📤 Sending to Java:", { lat, lng, addr });
+
+            // This placeholder will be replaced by Java with the actual fetch URL
+            /*JAVA_BRIDGE_PLACEHOLDER*/
+        }
+
+        function showSuccessAlert() {
+            Swal.fire({
+                title: 'Location Locked!',
+                text: 'Coordinates have been synced with the form. You can close this tab now.',
+                icon: 'success',
+                confirmButtonColor: '#0ea5e9',
+                background: '#1e293b',
+                color: '#fff'
+            });
+        }
+
+        // Helper override for Java bridge
+        function sendToJavaApp(lat, lng, addr) {
+            /*JAVA_BRIDGE_PLACEHOLDER*/
+        }
+    </script>
+</body>
+
+</html>

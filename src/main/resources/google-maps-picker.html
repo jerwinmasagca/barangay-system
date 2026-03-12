@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>Google Maps Picker - Barangay Santa Lucia</title>
+    <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0f172a;
+            color: white;
+            overflow: hidden;
+        }
+
+        #map {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 100%;
+            border-radius: 0;
+        }
+
+        .search-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            z-index: 10;
+            display: flex;
+            gap: 10px;
+            pointer-events: none;
+        }
+
+        .search-container {
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(12px);
+            padding: 8px 15px;
+            border-radius: 12px;
+            border: 1px solid #334155;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            flex: 1;
+            max-width: 500px;
+            pointer-events: auto;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        #searchInput {
+            background: transparent;
+            border: none;
+            color: white;
+            font-size: 14px;
+            width: 100%;
+            outline: none;
+            padding: 5px;
+        }
+
+        #searchInput::placeholder {
+            color: #94a3b8;
+        }
+
+        .btn-confirm {
+            background: #10b981;
+            color: white;
+            border: none;
+            padding: 10px 25px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: 800;
+            font-size: 13px;
+            transition: all 0.2s;
+            pointer-events: auto;
+            box-shadow: 0 5px 15px rgba(16, 185, 129, 0.4);
+            display: none;
+            height: 42px;
+            text-transform: uppercase;
+        }
+
+        .btn-confirm:hover {
+            background: #059669;
+            transform: translateY(-2px);
+        }
+
+        .info-card {
+            position: absolute;
+            bottom: 30px;
+            left: 20px;
+            background: rgba(15, 23, 42, 0.9);
+            backdrop-filter: blur(8px);
+            padding: 15px;
+            border-radius: 12px;
+            border: 1px solid #334155;
+            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.5);
+            z-index: 10;
+            width: 280px;
+            display: none;
+        }
+
+        .info-card h3 {
+            margin: 0 0 5px 0;
+            font-size: 14px;
+            color: #10b981;
+        }
+
+        .info-card p {
+            margin: 0;
+            font-size: 12px;
+            color: #cbd5e1;
+            line-height: 1.4;
+        }
+
+        /* Google Maps Overrides */
+        .pac-container {
+            background-color: #1e293b !important;
+            border: 1px solid #334155 !important;
+            border-radius: 0 0 12px 12px !important;
+            margin-top: 5px !important;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5) !important;
+        }
+
+        .pac-item {
+            border-top: 1px solid #334155 !important;
+            padding: 10px !important;
+            color: #94a3b8 !important;
+        }
+
+        .pac-item:hover {
+            background-color: #334155 !important;
+        }
+
+        .pac-item-query {
+            color: white !important;
+            font-size: 14px !important;
+        }
+
+        .pac-matched {
+            color: #10b981 !important;
+        }
+
+        .pac-icon {
+            display: none !important;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="search-panel">
+        <div class="search-container">
+            <span style="font-size: 18px; color: #10b981;">📍</span>
+            <input id="searchInput" type="text" placeholder="Search for a venue or street address...">
+        </div>
+        <button id="confirmBtn" class="btn-confirm" onclick="confirmLocation()">Confirm Selection</button>
+    </div>
+
+    <div id="infoCard" class="info-card">
+        <div id="statusIndicator" style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
+            <div style="width:8px; height:8px; background:#10b981; border-radius:50%; box-shadow:0 0 8px #10b981;">
+            </div>
+            <span
+                style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; letter-spacing:1px;">Venue
+                Identified</span>
+        </div>
+        <h3 id="addrTitle">Selected Venue</h3>
+        <p id="addrText">Awaiting valid address...</p>
+    </div>
+
+    <div id="map"></div>
+
+    <!-- Google Maps API with Places Library -->
+    <script src="https://maps.googleapis.com/maps/api/js?key=YOUR_GOOGLE_KEY_HERE&libraries=places&callback=initMap"
+        async defer></script>
+
+    <script>
+        let map;
+        let marker;
+        let selectedLat, selectedLng, selectedAddr;
+        const SANTA_LUCIA = { lat: 14.7073111, lng: 121.0532961 };
+
+        function initMap() {
+            map = new google.maps.Map(document.getElementById("map"), {
+                center: SANTA_LUCIA,
+                zoom: 17,
+                styles: [
+                    { "elementType": "geometry", "stylers": [{ "color": "#212121" }] },
+                    { "elementType": "labels.icon", "stylers": [{ "visibility": "off" }] },
+                    { "elementType": "labels.text.fill", "stylers": [{ "color": "#757575" }] },
+                    { "elementType": "labels.text.stroke", "stylers": [{ "color": "#212121" }] },
+                    { "featureType": "administrative", "elementType": "geometry", "stylers": [{ "color": "#757575" }] },
+                    { "featureType": "poi", "elementType": "geometry", "stylers": [{ "color": "#181818" }] },
+                    { "featureType": "poi", "elementType": "labels.text.fill", "stylers": [{ "color": "#10b981" }] },
+                    { "featureType": "road", "elementType": "geometry.fill", "stylers": [{ "color": "#2c2c2c" }] },
+                    { "featureType": "road", "elementType": "labels.text.fill", "stylers": [{ "color": "#8a8a8a" }] },
+                    { "featureType": "water", "elementType": "geometry", "stylers": [{ "color": "#000000" }] }
+                ],
+                disableDefaultUI: true,
+                zoomControl: true,
+                mapTypeControl: false,
+                scaleControl: true,
+                streetViewControl: false,
+                rotateControl: false,
+                fullscreenControl: false
+            });
+
+            // Search Autocomplete
+            const input = document.getElementById("searchInput");
+            const autocomplete = new google.maps.places.Autocomplete(input, {
+                componentRestrictions: { country: "ph" },
+                fields: ["address_components", "geometry", "name", "formatted_address"],
+                strictBounds: false
+            });
+
+            autocomplete.addListener("place_changed", () => {
+                const place = autocomplete.getPlace();
+                if (!place.geometry || !place.geometry.location) return;
+
+                updateSelection(place.geometry.location, place.name || place.formatted_address);
+                map.setCenter(place.geometry.location);
+                map.setZoom(18);
+            });
+
+            // Map Click
+            map.addListener("click", (e) => {
+                const geocoder = new google.maps.Geocoder();
+                geocoder.geocode({ location: e.latLng }, (results, status) => {
+                    if (status === "OK" && results[0]) {
+                        updateSelection(e.latLng, results[0].formatted_address.split(",")[0]);
+                    } else {
+                        updateSelection(e.latLng, "Custom Pinned Location");
+                    }
+                });
+            });
+        }
+
+        function updateSelection(location, address) {
+            if (marker) marker.setMap(null);
+
+            marker = new google.maps.Marker({
+                position: location,
+                map: map,
+                animation: google.maps.Animation.DROP,
+                icon: {
+                    path: google.maps.SymbolPath.CIRCLE,
+                    scale: 10,
+                    fillColor: "#10b981",
+                    fillOpacity: 1,
+                    strokeWeight: 2,
+                    strokeColor: "white"
+                }
+            });
+
+            selectedLat = location.lat();
+            selectedLng = location.lng();
+            selectedAddr = address;
+
+            document.getElementById("addrText").textContent = address;
+            document.getElementById("infoCard").style.display = "block";
+            document.getElementById("confirmBtn").style.display = "block";
+        }
+
+        function confirmLocation() {
+            if (!selectedLat || !selectedLng) {
+                alert('Please select a location first.');
+                return;
+            }
+
+            const lat = selectedLat;
+            const lng = selectedLng;
+            const addr = selectedAddr || 'Unknown Location';
+
+            console.log("📤 Sending venue to Java:", { lat, lng, addr });
+
+            // This placeholder will be replaced by Java with the actual fetch URL
+            /*JAVA_BRIDGE_PLACEHOLDER*/
+        }
+    </script>
+</body>
+
+</html>

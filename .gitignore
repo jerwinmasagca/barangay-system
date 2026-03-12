@@ -1,0 +1,31 @@
+# Maven
+target/
+*.jar
+*.war
+*.ear
+*.class
+
+# Build Artifacts
+dist/
+BarangaySystem/
+output/
+jpackage_input/
+
+# IDE
+.classpath
+.project
+.settings/
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+
+# Environment and Logs
+.env
+*.log
+hs_err_pid*
+
+# OS
+.DS_Store
+Thumbs.db
